@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ReaStream Web Cam</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
+    body { background: #000; color: #fff; overflow: hidden; height: 100vh; width: 100vw; }
+    video { width: 100%; height: 100%; object-fit: cover; background: #111; }
+
+    .top-bar {
+      position: fixed; top: 14px; left: 14px; right: 14px;
+      display: flex; justify-content: space-between; align-items: flex-start; z-index: 20;
+      pointer-events: none;
+    }
+    .top-bar button { pointer-events: auto; }
+
+    .btn {
+      border: none; border-radius: 10px; padding: 10px 16px; color: #fff;
+      font-weight: 600; font-size: 13px; cursor: pointer;
+      background: rgba(24, 28, 36, 0.85); border: 1px solid rgba(100, 170, 255, 0.45);
+    }
+    .btn-rec { background: rgba(200, 35, 35, 0.92); border-color: #ff6b6b; font-size: 14px; padding: 12px 20px; }
+    .btn-rec.recording { background: rgba(35, 160, 75, 0.92); border-color: #6bff95; }
+
+    .right-group { display: flex; flex-direction: column; gap: 10px; align-items: flex-end; }
+
+    .drawer {
+      position: fixed; top: 0; left: 0; bottom: 0; width: 310px; max-width: 85vw;
+      background: rgba(15, 18, 24, 0.95); z-index: 15; padding: 64px 16px 20px;
+      display: none; flex-direction: column; gap: 12px; overflow-y: auto;
+      border-right: 1px solid rgba(255,255,255,0.1);
+    }
+    .drawer.open { display: flex; }
+
+    .card { background: #0b0d12; padding: 10px; border-radius: 8px; border: 1px solid #1e2430; }
+    .status { font-size: 12px; color: #7ee787; }
+    .stats { font-size: 11px; color: #9da7b3; margin-top: 4px; }
+
+    .vu-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+    .vu-track { flex: 1; height: 14px; background: #1c212b; border-radius: 4px; overflow: hidden; position: relative; }
+    .vu-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #2ea043 0%, #d29922 80%, #f85149 95%); transition: width 0.05s linear; }
+
+    label { font-size: 12px; color: #c9d1d9; display: block; margin-bottom: 4px; }
+    input {
+      width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #30363d;
+      background: #161b22; color: #fff; font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <video id="preview" autoplay playsinline muted></video>
+
+  <div class="top-bar">
+    <button class="btn" id="btnToggleDrawer">&lt; ReaStream</button>
+    <div class="right-group">
+      <button class="btn" id="btnBeep">Bip Sync</button>
+      <button class="btn btn-rec" id="btnRecord">Gravar</button>
+    </div>
+  </div>
+
+  <div class="drawer" id="drawer">
+    <h3 style="font-size:15px;">ReaStream Web + Buffer ~2s</h3>
+    <div class="card">
+      <div class="status" id="statusText">Conectando ao PC...</div>
+      <div class="stats" id="statsText">Pacotes: 0 | Buffer: 0 ms</div>
+    </div>
+
+    <div class="card">
+      <div style="font-size:11px; color:#c9d1d9;" id="dbText">L: -60.0 dB | R: -60.0 dB</div>
+      <div class="vu-row">
+        <span style="font-size:11px; width:14px;">L</span>
+        <div class="vu-track"><div class="vu-fill" id="vuL"></div></div>
+      </div>
+      <div class="vu-row">
+        <span style="font-size:11px; width:14px;">R</span>
+        <div class="vu-track"><div class="vu-fill" id="vuR"></div></div>
+      </div>
+    </div>
+
+    <div>
+      <label>Buffer de Segurança / Latência (segundos):</label>
+      <input type="number" id="inputBufferSec" value="2.0" step="0.5" min="0.5" max="5.0" />
+    </div>
+
+    <div>
+      <label>Resolução da Câmera:</label>
+      <button class="btn" style="width:100%; margin-top:4px;" id="btnStartCam">Reiniciar Câmera (1080p)</button>
+    </div>
+  </div>
+
+  <script>
+    const preview = document.getElementById('preview');
+    const drawer = document.getElementById('drawer');
+    const btnToggleDrawer = document.getElementById('btnToggleDrawer');
+    const btnBeep = document.getElementById('btnBeep');
+    const btnRecord = document.getElementById('btnRecord');
+    const statusText = document.getElementById('statusText');
+    const statsText = document.getElementById('statsText');
+    const dbText = document.getElementById('dbText');
+    const vuL = document.getElementById('vuL');
+    const vuR = document.getElementById('vuR');
+    const inputBufferSec = document.getElementById('inputBufferSec');
+
+    let audioCtx = null;
+    let destNode = null;
+    let nextPlayTime = 0;
+    let packetCount = 0;
+    let cameraStream = null;
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let isRecording = false;
+
+    btnToggleDrawer.onclick = () => {
+      drawer.classList.toggle('open');
+      btnToggleDrawer.textContent = drawer.classList.contains('open') ? 'X Fechar' : '< ReaStream';
+    };
+
+    async function initCamera() {
+      try {
+        if (cameraStream) {
+          cameraStream.getTracks().forEach(t => t.stop());
+        }
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+            frameRate: { ideal: 30 }
+          },
+          audio: false
+        });
+        preview.srcObject = cameraStream;
+      } catch (err) {
+        statusText.textContent = 'Erro câmera: ' + err.message;
+        statusText.style.color = '#ff7b72';
+      }
+    }
+    document.getElementById('btnStartCam').onclick = initCamera;
+
+    function ensureAudioContext() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 });
+        destNode = audioCtx.createMediaStreamDestination();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    btnBeep.onclick = () => {
+      ensureAudioContext();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.frequency.value = 1000;
+      gain.gain.value = 0.25;
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      gain.connect(destNode);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.12);
+    };
+
+    function connectWebSocket() {
+      const wsUrl = `wss://${window.location.hostname}:8765`;
+      const ws = new WebSocket(wsUrl);
+      ws.binaryType = 'arraybuffer';
+
+      ws.onopen = () => {
+        statusText.textContent = 'Conectado ao PC! Aguardando áudio do REAPER...';
+        statusText.style.color = '#7ee787';
+      };
+
+      ws.onclose = () => {
+        statusText.textContent = 'Desconectado. Reconectando...';
+        statusText.style.color = '#ffa657';
+        setTimeout(connectWebSocket, 1500);
+      };
+
+      ws.onmessage = (event) => {
+        ensureAudioContext();
+        const view = new DataView(event.data);
+        if (view.byteLength < 5) return;
+
+        const sr = view.getUint16(0, true) * 100;
+        const channels = view.getUint8(2);
+        const pcmBytes = new Uint8Array(event.data, 3);
+        const int16 = new Int16Array(pcmBytes.buffer, pcmBytes.byteOffset, Math.floor(pcmBytes.byteLength / 2));
+
+        const frames = Math.floor(int16.length / channels);
+        if (frames <= 0) return;
+
+        const audioBuf = audioCtx.createBuffer(channels, frames, sr);
+        let peakL = 0, peakR = 0;
+
+        for (let ch = 0; ch < channels; ch++) {
+          const chData = audioBuf.getChannelData(ch);
+          for (let i = 0; i < frames; i++) {
+            const sample = int16[i * channels + ch] / 32768.0;
+            chData[i] = sample;
+            const absVal = Math.abs(sample);
+            if (ch === 0 && absVal > peakL) peakL = absVal;
+            if (ch === 1 && absVal > peakR) peakR = absVal;
+          }
+        }
+        if (channels === 1) peakR = peakL;
+
+        // Atualiza VU Meter
+        const dbL = peakL > 0 ? Math.max(-60, 20 * Math.log10(peakL)) : -60;
+        const dbR = peakR > 0 ? Math.max(-60, 20 * Math.log10(peakR)) : -60;
+        vuL.style.width = `${((dbL + 60) / 60) * 100}%`;
+        vuR.style.width = `${((dbR + 60) / 60) * 100}%`;
+        dbText.textContent = `L: ${dbL.toFixed(1)} dB | R: ${dbR.toFixed(1)} dB`;
+
+        // Agenda reproducao com buffer de seguranca (ex: 2.0 segundos) para zero picotes
+        const targetBufferSec = parseFloat(inputBufferSec.value) || 2.0;
+        const now = audioCtx.currentTime;
+        if (nextPlayTime < now || nextPlayTime > now + targetBufferSec + 1.5) {
+          nextPlayTime = now + targetBufferSec;
+        }
+
+        const src = audioCtx.createBufferSource();
+        src.buffer = audioBuf;
+        src.connect(audioCtx.destination);
+        src.connect(destNode);
+        src.start(nextPlayTime);
+        nextPlayTime += audioBuf.duration;
+
+        packetCount++;
+        if (packetCount % 10 === 0) {
+          const bufferedMs = Math.max(0, Math.round((nextPlayTime - now) * 1000));
+          statusText.textContent = `Áudio Ativo (${sr} Hz / ${channels}ch)`;
+          statsText.textContent = `Pacotes: ${packetCount} | Buffer: ${bufferedMs} ms`;
+        }
+      };
+    }
+
+    btnRecord.onclick = () => {
+      ensureAudioContext();
+      if (!isRecording) {
+        if (!cameraStream) {
+          alert('Câmera não iniciada.');
+          return;
+        }
+        recordedChunks = [];
+        const combinedStream = new MediaStream([
+          ...cameraStream.getVideoTracks(),
+          ...destNode.stream.getAudioTracks()
+        ]);
+
+        const mimeType = MediaRecorder.isTypeSupported('video/mp4') ? 'video/mp4' : 'video/webm';
+        mediaRecorder = new MediaRecorder(combinedStream, {
+          mimeType,
+          videoBitsPerSecond: 8000000,
+          audioBitsPerSecond: 192000
+        });
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+        };
+
+        mediaRecorder.onstop = () => {
+          const blob = new Blob(recordedChunks, { type: mimeType });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+          a.href = url;
+          a.download = `Culto_ReaStream_${Date.now()}.${ext}`;
+          a.click();
+          URL.revokeObjectURL(url);
+        };
+
+        mediaRecorder.start(1000);
+        isRecording = true;
+        btnRecord.textContent = 'Parar e Baixar';
+        btnRecord.classList.add('recording');
+      } else {
+        // Espera 300ms antes de parar para o buffer final entrar na gravacao
+        btnRecord.textContent = 'Finalizando...';
+        setTimeout(() => {
+          mediaRecorder.stop();
+          isRecording = false;
+          btnRecord.textContent = 'Gravar';
+          btnRecord.classList.remove('recording');
+        }, 300);
+      }
+    };
+
+    initCamera();
+    connectWebSocket();
+  </script>
+</body>
+</html>
