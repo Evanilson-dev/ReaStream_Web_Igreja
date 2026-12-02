@@ -2,91 +2,300 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>ReaStream Web Cam</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>ReaStream Studio Monitor</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
-    body { background: #000; color: #fff; overflow: hidden; height: 100vh; width: 100vw; }
-    video { width: 100%; height: 100%; object-fit: cover; background: #111; }
+    :root {
+      --bg-glass: rgba(10, 14, 22, 0.76);
+      --bg-panel: rgba(13, 18, 28, 0.94);
+      --border: rgba(148, 163, 184, 0.22);
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
 
-    .top-bar {
-      position: fixed; top: 14px; left: 14px; right: 14px;
-      display: flex; justify-content: space-between; align-items: flex-start; z-index: 20;
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    html, body {
+      background: #05070b;
+      color: var(--text);
+      overflow: hidden;
+      height: 100%;
+      width: 100%;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    #preview {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      background: #07090e;
+    }
+
+    .top-hud {
+      position: fixed;
+      top: max(10px, env(safe-area-inset-top));
+      left: max(12px, env(safe-area-inset-left));
+      right: max(12px, env(safe-area-inset-right));
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      z-index: 25;
       pointer-events: none;
     }
-    .top-bar button { pointer-events: auto; }
+    .top-hud > * { pointer-events: auto; }
+
+    .btn-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
 
     .btn {
-      border: none; border-radius: 10px; padding: 10px 16px; color: #fff;
-      font-weight: 600; font-size: 13px; cursor: pointer;
-      background: rgba(24, 28, 36, 0.85); border: 1px solid rgba(100, 170, 255, 0.45);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      color: var(--text);
+      background: var(--bg-glass);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
     }
-    .btn-rec { background: rgba(200, 35, 35, 0.92); border-color: #ff6b6b; font-size: 14px; padding: 12px 20px; }
-    .btn-rec.recording { background: rgba(35, 160, 75, 0.92); border-color: #6bff95; }
+    .btn:active { transform: scale(0.97); }
+    .btn.active-lock {
+      background: rgba(217, 119, 6, 0.88);
+      border-color: #fcd34d;
+      color: #fff;
+    }
+    .btn-beep {
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+    .btn-rec {
+      background: rgba(220, 38, 38, 0.9);
+      border-color: #fca5a5;
+      padding: 8px 14px;
+    }
+    .btn-rec.recording {
+      background: rgba(22, 163, 74, 0.92);
+      border-color: #86efac;
+    }
 
-    .right-group { display: flex; flex-direction: column; gap: 10px; align-items: flex-end; }
+    .live-monitor {
+      position: fixed;
+      left: max(12px, env(safe-area-inset-left));
+      right: max(12px, env(safe-area-inset-right));
+      bottom: max(8px, env(safe-area-inset-bottom));
+      z-index: 20;
+      background: var(--bg-glass);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 6px 12px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      pointer-events: none;
+    }
+
+    .mon-meta {
+      display: flex;
+      flex-direction: column;
+      min-width: 155px;
+      gap: 2px;
+    }
+    .mon-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+      color: #86efac;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ok);
+      display: inline-block;
+    }
+    .dot.muted-out { background: var(--warn); }
+    .dot.off { background: var(--danger); }
+
+    .mon-sub {
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    .meters-wrap {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .meter-line {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .ch-tag {
+      font-size: 10px;
+      font-weight: 700;
+      width: 12px;
+      color: #cbd5e1;
+    }
+    .vu-track {
+      flex: 1;
+      height: 7px;
+      background: rgba(15, 23, 42, 0.9);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .vu-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #22c55e 0%, #eab308 78%, #ef4444 95%);
+      transition: width 0.05s linear;
+    }
+
+    .db-readout {
+      min-width: 112px;
+      text-align: right;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: #e2e8f0;
+      font-weight: 600;
+    }
 
     .drawer {
-      position: fixed; top: 0; left: 0; bottom: 0; width: 310px; max-width: 85vw;
-      background: rgba(15, 18, 24, 0.95); z-index: 15; padding: 64px 16px 20px;
-      display: none; flex-direction: column; gap: 12px; overflow-y: auto;
-      border-right: 1px solid rgba(255,255,255,0.1);
+      position: fixed;
+      top: max(56px, calc(env(safe-area-inset-top) + 46px));
+      left: max(12px, env(safe-area-inset-left));
+      bottom: max(54px, calc(env(safe-area-inset-bottom) + 46px));
+      width: 300px;
+      max-width: 86vw;
+      background: var(--bg-panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      z-index: 30;
+      padding: 14px;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
     }
     .drawer.open { display: flex; }
 
-    .card { background: #0b0d12; padding: 10px; border-radius: 8px; border: 1px solid #1e2430; }
-    .status { font-size: 12px; color: #7ee787; }
-    .stats { font-size: 11px; color: #9da7b3; margin-top: 4px; }
+    .drawer-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+    .drawer-head h3 { font-size: 13px; font-weight: 700; }
 
-    .vu-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
-    .vu-track { flex: 1; height: 14px; background: #1c212b; border-radius: 4px; overflow: hidden; position: relative; }
-    .vu-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #2ea043 0%, #d29922 80%, #f85149 95%); transition: width 0.05s linear; }
+    .card {
+      background: rgba(7, 10, 17, 0.85);
+      padding: 9px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    .status { font-size: 11px; color: #86efac; font-weight: 600; }
+    .stats { font-size: 10px; color: var(--muted); margin-top: 3px; }
 
-    label { font-size: 12px; color: #c9d1d9; display: block; margin-bottom: 4px; }
+    label { font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 4px; }
     input {
-      width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #30363d;
-      background: #161b22; color: #fff; font-size: 13px;
+      width: 100%;
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(15, 23, 42, 0.95);
+      color: #fff;
+      font-size: 12px;
+    }
+
+    @media (max-height: 460px) and (orientation: landscape) {
+      .live-monitor { padding: 4px 10px; gap: 10px; }
+      .vu-track { height: 6px; }
+      .mon-sub { display: none; }
     }
   </style>
 </head>
 <body>
   <video id="preview" autoplay playsinline muted></video>
 
-  <div class="top-bar">
-    <button class="btn" id="btnToggleDrawer">&lt; ReaStream</button>
-    <div class="right-group">
-      <button class="btn" id="btnBeep">Bip Sync</button>
+  <div class="top-hud">
+    <button class="btn" id="btnToggleDrawer">Ajustes</button>
+    <div class="btn-group">
+      <button class="btn" id="btnFocusLock">Foco: Auto</button>
+      <button class="btn btn-beep" id="btnBeep">Bip</button>
       <button class="btn btn-rec" id="btnRecord">Gravar</button>
     </div>
   </div>
 
-  <div class="drawer" id="drawer">
-    <h3 style="font-size:15px;">ReaStream Web + Buffer ~2s</h3>
-    <div class="card">
-      <div class="status" id="statusText">Conectando ao PC...</div>
-      <div class="stats" id="statsText">Pacotes: 0 | Buffer: 0 ms</div>
+  <div class="live-monitor" id="liveMonitor">
+    <div class="mon-meta">
+      <div class="mon-title">
+        <span class="dot off" id="monDot"></span>
+        <span id="monStateLabel">Toque p/ Som</span>
+      </div>
+      <div class="mon-sub" id="monDetailLabel">0 pkt | Buf: -- ms | Ctx: --</div>
     </div>
 
-    <div class="card">
-      <div style="font-size:11px; color:#c9d1d9;" id="dbText">L: -60.0 dB | R: -60.0 dB</div>
-      <div class="vu-row">
-        <span style="font-size:11px; width:14px;">L</span>
+    <div class="meters-wrap">
+      <div class="meter-line">
+        <span class="ch-tag">L</span>
         <div class="vu-track"><div class="vu-fill" id="vuL"></div></div>
       </div>
-      <div class="vu-row">
-        <span style="font-size:11px; width:14px;">R</span>
+      <div class="meter-line">
+        <span class="ch-tag">R</span>
         <div class="vu-track"><div class="vu-fill" id="vuR"></div></div>
       </div>
     </div>
 
-    <div>
-      <label>Buffer de Segurança / Latência (segundos):</label>
-      <input type="number" id="inputBufferSec" value="2.0" step="0.5" min="0.5" max="5.0" />
+    <div class="db-readout" id="dbText">L -60.0 | R -60.0</div>
+  </div>
+
+  <div class="drawer" id="drawer">
+    <div class="drawer-head">
+      <h3>ReaStream • Configuracoes</h3>
+      <button class="btn" style="padding: 4px 9px;" id="btnCloseDrawer">✕</button>
+    </div>
+
+    <div class="card">
+      <div class="status" id="statusText">Conectando ao servidor...</div>
+      <div class="stats" id="statsText">Pacotes: 0 | Buffer: 0 ms | Foco: Auto</div>
     </div>
 
     <div>
-      <label>Resolução da Câmera:</label>
-      <button class="btn" style="width:100%; margin-top:4px;" id="btnStartCam">Reiniciar Câmera (1080p)</button>
+      <label>Ganho Web (0.10 a 1.50):</label>
+      <input type="number" id="inputGain" value="0.45" step="0.05" min="0.10" max="1.50" />
+    </div>
+
+    <div>
+      <label>Buffer de Seguranca (segundos):</label>
+      <input type="number" id="inputBufferSec" value="1.0" step="0.5" min="0.5" max="5.0" />
+    </div>
+
+    <div>
+      <label>Camera:</label>
+      <button class="btn" style="width: 100%;" id="btnStartCam">Reiniciar Camera (1080p)</button>
     </div>
   </div>
 
@@ -94,27 +303,186 @@
     const preview = document.getElementById('preview');
     const drawer = document.getElementById('drawer');
     const btnToggleDrawer = document.getElementById('btnToggleDrawer');
+    const btnCloseDrawer = document.getElementById('btnCloseDrawer');
+    const btnFocusLock = document.getElementById('btnFocusLock');
     const btnBeep = document.getElementById('btnBeep');
     const btnRecord = document.getElementById('btnRecord');
+
+    const monDot = document.getElementById('monDot');
+    const monStateLabel = document.getElementById('monStateLabel');
+    const monDetailLabel = document.getElementById('monDetailLabel');
     const statusText = document.getElementById('statusText');
     const statsText = document.getElementById('statsText');
     const dbText = document.getElementById('dbText');
     const vuL = document.getElementById('vuL');
     const vuR = document.getElementById('vuR');
+    const inputGain = document.getElementById('inputGain');
     const inputBufferSec = document.getElementById('inputBufferSec');
 
+    const STORAGE_BUFFER_KEY = 'reastream_web_buffer_sec';
+    const STORAGE_GAIN_KEY = 'reastream_web_gain';
+
+    const savedBuffer = localStorage.getItem(STORAGE_BUFFER_KEY);
+    inputBufferSec.value = (savedBuffer !== null && !Number.isNaN(parseFloat(savedBuffer)))
+      ? Math.max(0.5, Math.min(5.0, parseFloat(savedBuffer))).toFixed(1)
+      : '1.0';
+
+    const savedGain = localStorage.getItem(STORAGE_GAIN_KEY);
+    if (savedGain !== null && !Number.isNaN(parseFloat(savedGain))) {
+      inputGain.value = Math.max(0.0, Math.min(2.0, parseFloat(savedGain))).toFixed(2);
+    }
+
+    inputBufferSec.addEventListener('change', () => {
+      const val = parseFloat(inputBufferSec.value);
+      const clamped = Number.isNaN(val) ? 1.0 : Math.max(0.5, Math.min(5.0, val));
+      inputBufferSec.value = clamped.toFixed(1);
+      localStorage.setItem(STORAGE_BUFFER_KEY, clamped.toFixed(1));
+    });
+
     let audioCtx = null;
+    let masterGain = null;
+    let speakerGain = null;
     let destNode = null;
     let nextPlayTime = 0;
     let packetCount = 0;
+    let lastBufferedMs = 0;
+    let lastStreamMeta = 'Aguardando';
+
     let cameraStream = null;
+    let videoTrack = null;
+    let focusLocked = false;
+    let focusModeLabel = 'Auto';
+
     let mediaRecorder = null;
     let recordedChunks = [];
     let isRecording = false;
 
+    function getAudioCtxInfo() {
+      if (!audioCtx) return 'null';
+      const khz = audioCtx.sampleRate ? `${Math.round(audioCtx.sampleRate / 1000)}k` : '?';
+      return `${audioCtx.state}/${khz}`;
+    }
+
+    function refreshMonitorBadge() {
+      if (!audioCtx || audioCtx.state !== 'running') {
+        monDot.className = 'dot off';
+        monStateLabel.textContent = 'Toque p/ Som';
+      } else if (isRecording) {
+        monDot.className = 'dot muted-out';
+        monStateLabel.textContent = 'Gravando (Mudo)';
+      } else {
+        monDot.className = 'dot';
+        monStateLabel.textContent = 'Monitor Ativo';
+      }
+      monDetailLabel.textContent = `${packetCount} pkt | Buf: ${lastBufferedMs} ms | Ctx: ${getAudioCtxInfo()}`;
+    }
+
+    function updateSpeakerRouting() {
+      if (!speakerGain || !audioCtx) return;
+      speakerGain.gain.value = isRecording ? 0.0 : 1.0;
+      refreshMonitorBadge();
+    }
+
+    function getCurrentGainValue() {
+      const val = parseFloat(inputGain.value);
+      if (Number.isNaN(val)) return 0.45;
+      return Math.max(0.0, Math.min(2.0, val));
+    }
+
+    inputGain.addEventListener('change', () => {
+      const g = getCurrentGainValue();
+      inputGain.value = g.toFixed(2);
+      localStorage.setItem(STORAGE_GAIN_KEY, g.toFixed(2));
+      if (masterGain && audioCtx) {
+        masterGain.gain.value = g;
+      }
+    });
+
+    async function ensureAudioContext() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        // Deixa o iOS/Android usar a sampleRate nativa do hardware
+        audioCtx = new AudioContextClass();
+
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = getCurrentGainValue();
+
+        speakerGain = audioCtx.createGain();
+        speakerGain.gain.value = isRecording ? 0.0 : 1.0;
+
+        destNode = audioCtx.createMediaStreamDestination();
+
+        masterGain.connect(destNode);
+        masterGain.connect(speakerGain);
+        speakerGain.connect(audioCtx.destination);
+
+        audioCtx.onstatechange = () => {
+          refreshMonitorBadge();
+        };
+      } else {
+        masterGain.gain.value = getCurrentGainValue();
+        speakerGain.gain.value = isRecording ? 0.0 : 1.0;
+      }
+
+      if (audioCtx.state !== 'running') {
+        try {
+          await audioCtx.resume();
+        } catch (_) {}
+      }
+
+      try {
+        const silentBuf = audioCtx.createBuffer(1, 256, audioCtx.sampleRate);
+        const src = audioCtx.createBufferSource();
+        src.buffer = silentBuf;
+        src.connect(audioCtx.destination);
+        src.start(0);
+      } catch (_) {}
+
+      refreshMonitorBadge();
+    }
+
+    ['pointerdown', 'touchstart', 'click'].forEach((evName) => {
+      document.addEventListener(evName, () => {
+        ensureAudioContext();
+      }, { passive: true });
+    });
+
     btnToggleDrawer.onclick = () => {
+      ensureAudioContext();
       drawer.classList.toggle('open');
-      btnToggleDrawer.textContent = drawer.classList.contains('open') ? 'X Fechar' : '< ReaStream';
+    };
+    btnCloseDrawer.onclick = () => {
+      drawer.classList.remove('open');
+    };
+
+    async function applyFocusConstraint(lock) {
+      if (!videoTrack) {
+        focusModeLabel = 'Sem camera';
+        statsText.textContent = `Pacotes: ${packetCount} | Buffer: ${lastBufferedMs} ms | Foco: ${focusModeLabel}`;
+        return;
+      }
+
+      const mode = lock ? 'manual' : 'continuous';
+      try {
+        await videoTrack.applyConstraints({
+          advanced: [{ focusMode: mode }]
+        });
+        focusLocked = lock;
+        focusModeLabel = lock ? 'Travado' : 'Auto';
+      } catch (_) {
+        focusLocked = lock;
+        focusModeLabel = lock ? 'Solicitado (n/a)' : 'Auto';
+      }
+
+      btnFocusLock.textContent = focusLocked ? 'Foco: Travado' : 'Foco: Auto';
+      btnFocusLock.classList.toggle('active-lock', focusLocked);
+      statusText.textContent = `Foco da camera: ${focusModeLabel}`;
+      statsText.textContent = `Pacotes: ${packetCount} | Buffer: ${lastBufferedMs} ms | Foco: ${focusModeLabel}`;
+    }
+
+    btnFocusLock.onclick = async () => {
+      ensureAudioContext();
+      await applyFocusConstraint(!focusLocked);
     };
 
     async function initCamera() {
@@ -132,115 +500,119 @@
           audio: false
         });
         preview.srcObject = cameraStream;
+        videoTrack = cameraStream.getVideoTracks()[0] || null;
+        if (focusLocked) {
+          await applyFocusConstraint(true);
+        }
       } catch (err) {
-        statusText.textContent = 'Erro câmera: ' + err.message;
-        statusText.style.color = '#ff7b72';
+        statusText.textContent = 'Erro camera: ' + err.message;
+        statusText.style.color = '#f87171';
       }
     }
     document.getElementById('btnStartCam').onclick = initCamera;
 
-    function ensureAudioContext() {
-      if (!audioCtx) {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 });
-        destNode = audioCtx.createMediaStreamDestination();
-      }
-      if (audioCtx.state === 'suspended') {
-        audioCtx.resume();
-      }
-    }
-
-    btnBeep.onclick = () => {
-      ensureAudioContext();
+    btnBeep.onclick = async () => {
+      await ensureAudioContext();
+      if (!audioCtx || isRecording) return;
       const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.frequency.value = 1000;
-      gain.gain.value = 0.25;
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      gain.connect(destNode);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.12);
+      const g = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1000, audioCtx.currentTime);
+      g.gain.setValueAtTime(0.3, audioCtx.currentTime);
+      osc.connect(g);
+      g.connect(speakerGain);
+      osc.start(audioCtx.currentTime);
+      osc.stop(audioCtx.currentTime + 0.15);
     };
 
     function connectWebSocket() {
-      const wsUrl = `wss://${window.location.hostname}:8765`;
+      const wsUrl = `wss://${window.location.hostname}:${window.location.port || 8443}/ws`;
       const ws = new WebSocket(wsUrl);
       ws.binaryType = 'arraybuffer';
 
       ws.onopen = () => {
-        statusText.textContent = 'Conectado ao PC! Aguardando áudio do REAPER...';
-        statusText.style.color = '#7ee787';
+        statusText.textContent = 'Conectado ao servidor WSS (/ws)';
+        statusText.style.color = '#86efac';
+        refreshMonitorBadge();
       };
 
       ws.onclose = () => {
         statusText.textContent = 'Desconectado. Reconectando...';
-        statusText.style.color = '#ffa657';
+        statusText.style.color = '#fbbf24';
+        monDot.className = 'dot off';
+        monStateLabel.textContent = 'Sem conexao';
         setTimeout(connectWebSocket, 1500);
       };
 
       ws.onmessage = (event) => {
-        ensureAudioContext();
         const view = new DataView(event.data);
         if (view.byteLength < 5) return;
 
         const sr = view.getUint16(0, true) * 100;
         const channels = view.getUint8(2);
-        const pcmBytes = new Uint8Array(event.data, 3);
-        const int16 = new Int16Array(pcmBytes.buffer, pcmBytes.byteOffset, Math.floor(pcmBytes.byteLength / 2));
+        const pcmSlice = event.data.slice(3);
+        const int16 = new Int16Array(pcmSlice, 0, Math.floor(pcmSlice.byteLength / 2));
 
         const frames = Math.floor(int16.length / channels);
         if (frames <= 0) return;
 
-        const audioBuf = audioCtx.createBuffer(channels, frames, sr);
+        lastStreamMeta = `${(sr / 1000).toFixed(1)}k/${channels}ch`;
+
         let peakL = 0, peakR = 0;
-
-        for (let ch = 0; ch < channels; ch++) {
-          const chData = audioBuf.getChannelData(ch);
-          for (let i = 0; i < frames; i++) {
-            const sample = int16[i * channels + ch] / 32768.0;
-            chData[i] = sample;
-            const absVal = Math.abs(sample);
-            if (ch === 0 && absVal > peakL) peakL = absVal;
-            if (ch === 1 && absVal > peakR) peakR = absVal;
-          }
+        for (let i = 0; i < frames; i++) {
+          const sL = Math.abs(int16[i * channels] / 32768.0);
+          const sR = channels > 1 ? Math.abs(int16[i * channels + 1] / 32768.0) : sL;
+          if (sL > peakL) peakL = sL;
+          if (sR > peakR) peakR = sR;
         }
-        if (channels === 1) peakR = peakL;
 
-        // Atualiza VU Meter
         const dbL = peakL > 0 ? Math.max(-60, 20 * Math.log10(peakL)) : -60;
         const dbR = peakR > 0 ? Math.max(-60, 20 * Math.log10(peakR)) : -60;
         vuL.style.width = `${((dbL + 60) / 60) * 100}%`;
         vuR.style.width = `${((dbR + 60) / 60) * 100}%`;
-        dbText.textContent = `L: ${dbL.toFixed(1)} dB | R: ${dbR.toFixed(1)} dB`;
-
-        // Agenda reproducao com buffer de seguranca (ex: 2.0 segundos) para zero picotes
-        const targetBufferSec = parseFloat(inputBufferSec.value) || 2.0;
-        const now = audioCtx.currentTime;
-        if (nextPlayTime < now || nextPlayTime > now + targetBufferSec + 1.5) {
-          nextPlayTime = now + targetBufferSec;
-        }
-
-        const src = audioCtx.createBufferSource();
-        src.buffer = audioBuf;
-        src.connect(audioCtx.destination);
-        src.connect(destNode);
-        src.start(nextPlayTime);
-        nextPlayTime += audioBuf.duration;
+        dbText.textContent = `L ${dbL.toFixed(1)} | R ${dbR.toFixed(1)}`;
 
         packetCount++;
+
+        if (audioCtx && audioCtx.state === 'running') {
+          const audioBuf = audioCtx.createBuffer(channels, frames, sr);
+          for (let ch = 0; ch < channels; ch++) {
+            const chData = audioBuf.getChannelData(ch);
+            for (let i = 0; i < frames; i++) {
+              chData[i] = int16[i * channels + ch] / 32768.0;
+            }
+          }
+
+          const targetBufferSec = parseFloat(inputBufferSec.value) || 1.0;
+          const now = audioCtx.currentTime;
+          if (nextPlayTime < now || nextPlayTime > now + targetBufferSec + 1.5) {
+            nextPlayTime = now + targetBufferSec;
+          }
+
+          const src = audioCtx.createBufferSource();
+          src.buffer = audioBuf;
+          src.connect(masterGain);
+          src.start(nextPlayTime);
+          nextPlayTime += audioBuf.duration;
+
+          lastBufferedMs = Math.max(0, Math.round((nextPlayTime - now) * 1000));
+        }
+
         if (packetCount % 10 === 0) {
-          const bufferedMs = Math.max(0, Math.round((nextPlayTime - now) * 1000));
-          statusText.textContent = `Áudio Ativo (${sr} Hz / ${channels}ch)`;
-          statsText.textContent = `Pacotes: ${packetCount} | Buffer: ${bufferedMs} ms`;
+          refreshMonitorBadge();
+          statusText.textContent = isRecording
+            ? `Gravando em silencio (${sr} Hz / ${channels}ch)`
+            : `Audio Ativo (${sr} Hz / ${channels}ch)`;
+          statsText.textContent = `Pacotes: ${packetCount} | Buffer: ${lastBufferedMs} ms | Foco: ${focusModeLabel}`;
         }
       };
     }
 
-    btnRecord.onclick = () => {
-      ensureAudioContext();
+    btnRecord.onclick = async () => {
+      await ensureAudioContext();
       if (!isRecording) {
         if (!cameraStream) {
-          alert('Câmera não iniciada.');
+          alert('Camera nao iniciada.');
           return;
         }
         recordedChunks = [];
@@ -273,14 +645,15 @@
 
         mediaRecorder.start(1000);
         isRecording = true;
-        btnRecord.textContent = 'Parar e Baixar';
+        updateSpeakerRouting();
+        btnRecord.textContent = 'Parar';
         btnRecord.classList.add('recording');
       } else {
-        // Espera 300ms antes de parar para o buffer final entrar na gravacao
-        btnRecord.textContent = 'Finalizando...';
+        btnRecord.textContent = 'Salvando...';
         setTimeout(() => {
           mediaRecorder.stop();
           isRecording = false;
+          updateSpeakerRouting();
           btnRecord.textContent = 'Gravar';
           btnRecord.classList.remove('recording');
         }, 300);
@@ -289,6 +662,7 @@
 
     initCamera();
     connectWebSocket();
+    refreshMonitorBadge();
   </script>
 </body>
 </html>
